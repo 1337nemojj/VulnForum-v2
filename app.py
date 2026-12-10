@@ -6,11 +6,13 @@ import requests  # A10: SSRF
 import subprocess
 import database
 import ipaddress
+from triage import triage
 
 
 app = Flask(__name__)
 app.secret_key = 'super_secret_key'  # A05: Security Misconfiguration (слабый секрет)
 app.debug = True  # A05: Debug mode включён (утечка info)
+app.register_blueprint(triage)
 
 # A09: No logging (ничего не логируем)
 

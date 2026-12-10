@@ -90,6 +90,32 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("Введите корректный IP-адрес".encode(), response.data)
 
+    def test_triage_inputs_do_not_include_expected_answers(self):
+        response = self.client.get('/triage/cases.json')
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertTrue(data['synthetic'])
+        self.assertEqual(data['cve'], 'CVE-2021-44228')
+        self.assertEqual([case['id'] for case in data['cases']], ['TR-101', 'TR-102', 'TR-103'])
+        for case in data['cases']:
+            self.assertNotIn('verdict', case)
+            self.assertNotIn('reason', case)
+            self.assertTrue(case['evidence'])
+        self.assertNotIn('REFERENCE', response.get_data(as_text=True))
+
+    def test_triage_scoring_and_invalid_submission(self):
+        for path in ('/triage', '/triage/reference'):
+            self.assertEqual(self.client.get(path).status_code, 200)
+        answers = {'TR-101': 'not_affected', 'TR-102': 'needs_information', 'TR-103': 'affected'}
+        response = self.client.post('/triage', data=answers)
+        self.assertIn('Результат: 3 / 3'.encode(), response.data)
+        answers['TR-101'] = 'affected'
+        response = self.client.post('/triage', data=answers)
+        self.assertIn('Результат: 2 / 3'.encode(), response.data)
+        response = self.client.post('/triage', data={'TR-101': 'unknown'})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('Выберите вердикт'.encode(), response.data)
+
 
 if __name__ == "__main__":
     unittest.main()

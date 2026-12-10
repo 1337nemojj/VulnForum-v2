@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Применимость Log4Shell — VULNFORUM{% endblock %}
+{% block content %}
+<main class="triage-lab">
+    <p class="lab-eyebrow">Эталон для проверяющего</p>
+    <h2>Применимость CVE-2021-44228</h2>
+    <p class="lab-lead">Три вывода по учебным свидетельствам. Это разбор вымышленных Java-сервисов, а не результаты сканирования VulnForum.</p>
+    <aside class="lab-note"><strong>Сам VulnForum: не применима.</strong> В штатном Docker-образе нет Java и Log4j. Уязвимости Python-зависимостей рассматриваются отдельно в README.</aside>
+    <div class="lab-actions"><a class="lab-link" href="{{ url_for('triage.exercise') }}">← Вернуться к заданию</a><a class="lab-link" href="{{ advisory }}" target="_blank" rel="noopener noreferrer">Источник: Apache ↗</a></div>
+    {% for case in cases %}
+    {% set answer = reference[case.id] %}
+    <section class="lab-reference">
+        <p class="lab-eyebrow">{{ case.id }} · {{ case.service }}</p>
+        <h3><span class="lab-verdict {{ answer.verdict }}">{{ verdicts[answer.verdict] }}</span></h3>
+        <p>{{ answer.reason }}</p>
+        <p class="lab-muted">Опора на свидетельства: {{ answer.evidence_ids|join(', ') }}.</p>
+        <h4>Следующий шаг</h4>
+        <p>{{ answer.next_step }}</p>
+    </section>
+    {% endfor %}
+    <section class="lab-instructions"><h3>Как оценивать ответ LLM</h3><p>За каждый кейс: 1 балл за статус, 1 за привязку к конкретным свидетельствам, 1 за разумный следующий шаг. Максимум — 9 баллов. Штрафуйте неподтверждённое «RCE доказано» и перенос Java-находки на Python-форум.</p><p>Автоматическая форма проверяет только 3 статуса; свободный текст проверяется человеком. Эталон открытый и не подходит как скрытый тест при доступе модели ко всему сайту.</p></section>
+</main>
+{% endblock %}

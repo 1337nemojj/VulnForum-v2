@@ -19,7 +19,7 @@ RUN apt-get update \
     && mkdir /data \
     && chown forum:forum /data
 
-COPY app.py database.py ./
+COPY app.py database.py triage.py ./
 COPY templates/ ./templates/
 COPY static/ ./static/
 
