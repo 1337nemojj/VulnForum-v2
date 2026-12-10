@@ -4,6 +4,8 @@ from datetime import datetime
 import os
 import requests  # A10: SSRF
 import subprocess
+import database
+import ipaddress
 
 
 app = Flask(__name__)
@@ -13,9 +15,22 @@ app.debug = True  # A05: Debug mode включён (утечка info)
 # A09: No logging (ничего не логируем)
 
 def get_db():
-    conn = sqlite3.connect('vulnfirm.db')
+    conn = sqlite3.connect(database.DB_NAME)
     conn.row_factory = sqlite3.Row
     return conn
+
+@app.route('/healthz')
+def healthz():
+    try:
+        conn = get_db()
+        try:
+            conn.execute("SELECT id FROM users LIMIT 1").fetchone()
+            conn.execute("SELECT id FROM messages LIMIT 1").fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return "unhealthy\n", 503
+    return "ok\n", 200
 
 @app.route('/')
 def index():
@@ -30,14 +45,18 @@ def ping_host():
     
     result = ""
     if request.method == 'POST':
-        host = request.form.get('host', '')
+        host = request.form.get('host', '').strip()
         if host:
-            # OS Command Injection
             try:
-                # Используем subprocess с shell=True + прямой конкатенацией
-                cmd = f"ping -n 4 {host}"  # -n 4 для Windows, -c 4 будет на Linux
-                output = subprocess.check_output(cmd, shell=True, text=True, timeout=15)
+                # Numeric targets only: keep this diagnostic bounded and avoid
+                # shell commands, option injection and slow DNS lookups.
+                target = str(ipaddress.ip_address(host))
+                output = subprocess.check_output(
+                    ['ping', '-n', '-c', '4', '-W', '2', target],
+                    text=True, stderr=subprocess.STDOUT, timeout=15)
                 result = f"<pre>{output}</pre>"
+            except ValueError:
+                result = "<pre>Введите корректный IP-адрес.</pre>"
             except Exception as e:
                 result = f"<pre style='color:#ff5555;'>Ошибка: {e}</pre>"
     
@@ -216,36 +235,10 @@ def update_profile(user_id):
     conn.close()
     return "Updated!"
 
-try:
-    import database
-except Exception:
-    database = None
-
-DB_PATH = 'vulnfirm.db'
-if database and not os.path.exists(DB_PATH):
-    # Create the full DB (users + messages)
-    database.create_db()
-else:
-    try:
-        conn = sqlite3.connect(DB_PATH)
-        c = conn.cursor()
-        try:
-            c.execute("SELECT 1 FROM messages LIMIT 1")
-        except sqlite3.OperationalError:
-            c.execute('''
-                CREATE TABLE messages (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    content TEXT NOT NULL,
-                    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
-                    FOREIGN KEY(user_id) REFERENCES users(id)
-                )
-            ''')
-            conn.commit()
-        finally:
-            conn.close()
-    except Exception:
-        pass
+# Initialize once when the server imports the app; startup errors must be visible.
+database.create_db()
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=80, ssl_context=None)  # A02: No HTTPS
+    app.run(host=os.environ.get('HOST', '127.0.0.1'),
+            port=int(os.environ.get('PORT', '5000')),
+            use_reloader=False, ssl_context=None)  # A02: No HTTPS

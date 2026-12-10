@@ -1,3 +1,9 @@
 /MENTOR_GUIDE.md
 /vulnfirm.db
 /__pycache__
+/.env
+/.venv/
+*.pyc
+*.db-journal
+*.db-wal
+*.db-shm

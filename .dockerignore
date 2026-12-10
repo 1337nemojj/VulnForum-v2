@@ -9,3 +9,8 @@ venv
 *.log
 .DS_Store
 vulnfirm.db
+*.db-journal
+*.db-wal
+*.db-shm
+.venv
+tests

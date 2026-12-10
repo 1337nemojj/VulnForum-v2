@@ -2,8 +2,22 @@ services:
   vulnforum:
     build: .
     ports:
-      - "80:80"
+      - "${BIND_ADDRESS:-0.0.0.0}:${PORT:-8080}:8000"
     volumes:
-      - .:/app
-    command: python app.py --host=0.0.0.0 --port=80
+      - forum-data:/data
+    environment:
+      DATABASE_PATH: /data/vulnfirm.db
+    init: true
     restart: unless-stopped
+    cpus: "${CPU_LIMIT:-1.0}"
+    mem_limit: ${MEMORY_LIMIT:-256m}
+    memswap_limit: ${MEMORY_LIMIT:-256m}
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+volumes:
+  forum-data:

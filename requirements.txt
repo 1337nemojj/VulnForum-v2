@@ -1,3 +1,6 @@
 Flask==2.0.1
 Werkzeug==2.2.2
+# Flask 2.0.1 imports APIs removed in Jinja2 3.1.
+Jinja2==3.0.3
 requests==2.26.0
+gunicorn==23.0.0
