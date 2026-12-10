@@ -7,3 +7,6 @@
 *.db-journal
 *.db-wal
 *.db-shm
+/.env.tmp.*
+/*.dump
+/compose.sqlite-import.yml

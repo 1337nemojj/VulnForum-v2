@@ -1,12 +1,17 @@
 services:
   vulnforum:
     build: .
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
     ports:
       - "${BIND_ADDRESS:-0.0.0.0}:${PORT:-8080}:8000"
-    volumes:
-      - forum-data:/data
     environment:
-      DATABASE_PATH: /data/vulnfirm.db
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: forum
+      PGUSER: forum_app
+      PGPASSWORD: ${POSTGRES_APP_PASSWORD:?Run sh scripts/init-env.sh first}
     init: true
     restart: unless-stopped
     cpus: "${CPU_LIMIT:-1.0}"
@@ -19,5 +24,72 @@ services:
         max-size: "5m"
         max-file: "2"
 
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: forum
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Run sh scripts/init-env.sh first}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=peer
+    ports:
+      - "${POSTGRES_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    command:
+      - postgres
+      - -c
+      - max_connections=20
+      - -c
+      - shared_buffers=32MB
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_worker_processes=4
+      - -c
+      - max_parallel_workers=2
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+    restart: unless-stopped
+    cpus: "${POSTGRES_CPU_LIMIT:-0.5}"
+    mem_limit: ${POSTGRES_MEMORY_LIMIT:-256m}
+    memswap_limit: ${POSTGRES_MEMORY_LIMIT:-256m}
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+  db-init:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["python", "database.py"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: forum
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Run sh scripts/init-env.sh first}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?Run sh scripts/init-env.sh first}
+      POSTGRES_LLM_PASSWORD: ${POSTGRES_LLM_PASSWORD:?Run sh scripts/init-env.sh first}
+    restart: "no"
+    cpus: "0.5"
+    mem_limit: 256m
+    memswap_limit: 256m
+    pids_limit: 32
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
 volumes:
-  forum-data:
+  postgres-data:

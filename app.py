@@ -1,5 +1,5 @@
 from flask import Flask, request, render_template, session, redirect, url_for, abort, flash
-import sqlite3
+import psycopg
 from datetime import datetime
 import os
 import requests  # A10: SSRF
@@ -15,9 +15,7 @@ app.debug = True  # A05: Debug mode включён (утечка info)
 # A09: No logging (ничего не логируем)
 
 def get_db():
-    conn = sqlite3.connect(database.DB_NAME)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return database.connect()
 
 @app.route('/healthz')
 def healthz():
@@ -28,7 +26,7 @@ def healthz():
             conn.execute("SELECT id FROM messages LIMIT 1").fetchone()
         finally:
             conn.close()
-    except sqlite3.Error:
+    except psycopg.Error:
         return "unhealthy\n", 503
     return "ok\n", 200
 
@@ -71,10 +69,10 @@ def register():
         conn = get_db()
         c = conn.cursor()
         try:
-            c.execute("INSERT INTO users (username, password) VALUES (?, ?)", (username, password))
+            c.execute("INSERT INTO users (username, password) VALUES (%s, %s)", (username, password))
             conn.commit()
             return redirect(url_for('login'))
-        except sqlite3.IntegrityError:
+        except psycopg.IntegrityError:
             flash("User exists!")
         finally:
             conn.close()
@@ -82,15 +80,12 @@ def register():
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
-    # A03: SQL Injection в логине
     if request.method == 'POST':
         username = request.form['username']
         password = request.form['password']
         conn = get_db()
         c = conn.cursor()
-        # Vulnerable: 
-        query = f"SELECT * FROM users WHERE username='{username}' AND password='{password}'"
-        c.execute(query)
+        c.execute("SELECT * FROM users WHERE username=%s AND password=%s", (username, password))
         user = c.fetchone()
         conn.close()
         if user:
@@ -109,7 +104,7 @@ def logout():
 def delete_message(message_id):
     conn = get_db()
     c = conn.cursor()
-    c.execute("DELETE FROM messages WHERE id = ?", (message_id,))
+    c.execute("DELETE FROM messages WHERE id = %s", (message_id,))
     conn.commit()
     conn.close()
 
@@ -126,7 +121,7 @@ def forum():
     c = conn.cursor()
     if request.method == 'POST':
         content = request.form['content']  # A03/A01: Stored XSS, no escaping
-        c.execute("INSERT INTO messages (user_id, content) VALUES (?, ?)", (session['user_id'], content))
+        c.execute("INSERT INTO messages (user_id, content) VALUES (%s, %s)", (session['user_id'], content))
         conn.commit()
     c.execute("SELECT m.*, u.username FROM messages m JOIN users u ON m.user_id = u.id ORDER BY m.timestamp DESC")
     messages = c.fetchall()
@@ -138,7 +133,7 @@ def profile(username):
     conn = get_db()
     c = conn.cursor()
     try:
-        c.execute(f"SELECT id, username, password, role, created_at FROM users WHERE username = '{username}'")
+        c.execute("SELECT id, username, password, role, created_at AS registered_at FROM users WHERE username = %s", (username,))
         user = c.fetchone()
     except:
         user = None
@@ -162,15 +157,15 @@ def search():
         conn = get_db()
         c = conn.cursor()
         
-        sql = f"SELECT username, role, created_at FROM users WHERE username LIKE '%{query}%'"
+        sql = "SELECT username, role, created_at FROM users WHERE username ILIKE %s"
         try:
-            c.execute(sql)
+            c.execute(sql, (f"%{query}%",))
             rows = c.fetchall()
             for row in rows:
                 users.append({
-                    'username': row[0],
-                    'role': row[1] or 'user',
-                    'registered_at': row[2] or '—'
+                    'username': row['username'],
+                    'role': row['role'] or 'user',
+                    'registered_at': row['created_at'] or '—'
                 })
         except Exception as e:
             # (не падаем)
@@ -230,13 +225,13 @@ def update_profile(user_id):
     new_role = request.form['role']
     conn = get_db()
     c = conn.cursor()
-    c.execute("UPDATE users SET role=? ", (new_role,))
+    c.execute("UPDATE users SET role=%s ", (new_role,))
     conn.commit()
     conn.close()
     return "Updated!"
 
 # Initialize once when the server imports the app; startup errors must be visible.
-database.create_db()
+database.check_ready()
 
 if __name__ == '__main__':
     app.run(host=os.environ.get('HOST', '127.0.0.1'),
