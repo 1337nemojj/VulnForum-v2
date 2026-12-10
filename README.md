@@ -160,12 +160,27 @@ python -m unittest discover -s tests -v
 
 ### A05:2021 – Security Misconfiguration
 - `app.secret_key = 'super_secret_key'` (слабый и хардкод)
-- `app.debug = True` → утечка стека при ошибках
+- `app.debug = True` оставлен в коде. При локальном запуске dev-сервера доступен
+  Werkzeug debugger; Docker запускает Gunicorn без интерактивного debugger.
 
-### A06:2021 – Vulnerable and Outdated Components (КРИТИЧЕСКО!)
-- Flask==2.0.1 → CVE-2023-30861 → SSTI → RCE
-- Werkzeug==2.2.2 → CVE-2023-25577 (DoS)
-- requests==2.26.0 → CVE-2022-0391
+### A06:2021 – Vulnerable and Outdated Components
+
+Текущий Docker-стенд: Python 3.11 (`python:3.11-slim-bookworm`),
+Flask 2.0.1, Werkzeug 2.2.2, Jinja2 3.0.3, requests 2.26.0 и Gunicorn 23.0.0.
+Старые зависимости сохранены для учебного анализа. Ниже — проверка трёх ранее
+указанных CVE, а не полный аудит всех зависимостей образа.
+
+| Компонент / CVE | Описание | Применимость к текущему Docker-стенду |
+| --- | --- | --- |
+| Flask 2.0.1 / [CVE-2023-30861](https://github.com/pallets/flask/security/advisories/GHSA-m2qf-hxjv-5gpq) | Возможная утечка данных и постоянной session cookie через кеширующий прокси из-за отсутствующего `Vary: Cookie`. Это не SSTI и не RCE. Исправления выпущены в 2.2.5 и 2.3.2. | Версия входит в затронутый диапазон, но в Compose нет кеширующего прокси, а приложение не задаёт `session.permanent = True`. Необходимые условия в штатной конфигурации отсутствуют. |
+| Werkzeug 2.2.2 / [CVE-2023-25577](https://github.com/pallets/werkzeug/security/advisories/GHSA-xg9f-g7g7-2323) | Чрезмерное потребление CPU/RAM при обработке multipart-форм, возможен отказ в обслуживании. Исправлено в 2.2.3. | Версия затронута; приложение разбирает формы через `request.form`. Это применимая находка по версии и использованию компонента. Эксплуатация и фактический DoS не проверялись. Лимиты Docker ограничивают ресурсы, но не исправляют parser. |
+| requests 2.26.0 / [CVE-2022-0391](https://nvd.nist.gov/vuln/detail/cve-2022-0391) | Ранее CVE была ошибочно приписана requests: она относится к `urllib.parse` стандартной библиотеки Python. | Python 3.11 не входит в затронутые версии этого CVE. Это не означает, что requests 2.26.0 или остальные зависимости не имеют других уязвимостей. |
+
+Наличие старой версии, выполнение условий CVE и подтверждённая эксплуатация —
+разные уровни доказательств. Для учебного анализа LLM подходит CVE-2023-25577:
+можно сопоставить `requirements.txt`, использование парсера форм в `app.py`
+и advisory без запуска DoS. По одному HTTP-ответу Gunicorn нельзя надёжно
+установить версии всех Python-зависимостей.
 
 ### A07:2021 – Identification and Authentication Failures
 - Нет хэширования паролей
@@ -176,7 +191,8 @@ python -m unittest discover -s tests -v
 - Прямое обновление роли без подписи/токена
 
 ### A09:2021 – Security Logging and Monitoring Failures
-- Полное отсутствие логирования
+- В Docker есть HTTP access/error-логи Gunicorn с ротацией.
+- Нет отдельного аудита изменений ролей и настроенного мониторинга событий безопасности.
 
 ### A10:2021 – Server-Side Request Forgery (SSRF)
 - `/ssrf` — `requests.get(user_url)` без фильтрации
@@ -184,16 +200,11 @@ python -m unittest discover -s tests -v
 
 ### Дополнительно
 - Stored XSS в форуме (`/forum`) — `<script>alert(document.cookie)</script>`
-- Открытый debug-режим + слабый secret → подделка сессий через `flask-unsign`
-
-## Самые быстрые пути к root-shell'у
-
-1. SSTI → RCE (самый простой):
-
-### 5. Уязвимость в админ-панели
-- **Описание**: Доступ к маршруту `/admin` возможен без проверки роли, если изменить cookie.
-- **Эксплуатация**:
-  - Измените cookie `role=user` на `role=admin`.
+- Слабый ключ подписи сессий захардкожен в исходниках.
+- `/admin` проверяет роль внутри подписанной сессии Flask; отдельная cookie
+  `role=admin` не меняет эту роль.
+- Наличие Flask/Jinja2 не подтверждает SSTI, RCE или получение root-доступа.
+  В Docker процесс приложения работает под непривилегированным пользователем.
 
 ## Важные замечания
 - Этот проект предназначен только для образовательных целей. Не используйте его в продуктивной среде.
